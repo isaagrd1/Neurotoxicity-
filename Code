@@ -1,0 +1,72 @@
+from rdkit.Chem import AllChem
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.utils.class_weight import compute_class_weight
+import matplotlib.pyplot as plt
+import seaborn as sns
+import numpy as np
+
+
+targets = ['SR-MMP', 'SR-ARE', 'SR-p53', 'NR-AhR']
+
+
+def mol_to_fp(mol):
+    return AllChem.GetMorganFingerprintAsBitVect(mol, radius=2, nBits=2048)
+
+for target in targets:
+    df_target = df[df[target].notnull()].copy()
+    print(f"\n📌 Target: {target} - Moléculas disponibles: {len(df_target)}")
+
+    X = np.array([mol_to_fp(mol) for mol in df_target['Mol']])
+    y = df_target[target].astype(int).values
+
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, stratify=y, random_state=42
+    )
+
+    class_weights = compute_class_weight(class_weight='balanced', classes=np.unique(y_train), y=y_train)
+    weight_dict = {i: w for i, w in enumerate(class_weights)}
+
+    mlp = MLPClassifier(
+        hidden_layer_sizes=(512, 256, 128),
+        activation='relu',
+        solver='adam',
+        alpha=1e-4,
+        learning_rate_init=0.001,
+        max_iter=500,
+        early_stopping=True,
+        n_iter_no_change=15,
+        verbose=False,
+        random_state=42
+    )
+
+
+    mlp.fit(X_train, y_train)
+
+
+    y_pred = mlp.predict(X_test)
+    print(classification_report(y_test, y_pred))
+
+
+    cm = confusion_matrix(y_test, y_pred)
+    plt.figure(figsize=(4, 3))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=[0, 1], yticklabels=[0, 1])
+    plt.title(f'Matriz de Confusión - {target}')
+    plt.xlabel('Predicho')
+    plt.ylabel('Real')
+    plt.tight_layout()
+    plt.show()
+
+    if hasattr(mlp, "loss_curve_"):
+        plt.figure(figsize=(5, 3))
+        plt.plot(mlp.loss_curve_)
+        plt.title(f'Curva de pérdida - {target}')
+        plt.xlabel('Épocas')
+        plt.ylabel('Loss')
+        plt.grid(True)
+        plt.tight_layout()
+        plt.show()  
+
+
